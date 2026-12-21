@@ -1,6 +1,14 @@
-// main.ts — hands Meridian Vault in: copies game/ and screenshots/ beside this file to the
-// output directory (/output in the grader, MAKEFUN_OUTPUT_DIR locally) and writes dossier.json
-// with the vendored make.fun library, under the scorer's caps.
+// main.ts — hands Meridian Vault (round 2) in. The game itself is the static
+// game/ folder beside this file (index.html + ES modules, no library, no
+// network); this program copies game/ and screenshots/ to the output
+// directory and writes dossier.json, the summary the judge reads, with the
+// vendored make.fun library under the scorer's caps.
+//
+// In the grader the output directory is /output. Locally, point
+// MAKEFUN_OUTPUT_DIR at a scratch folder to rehearse the hand-in:
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// To play the game itself: `node serve.ts`, then http://localhost:8080.
+
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +24,8 @@ if (existsSync(join(here, 'screenshots'))) {
   cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 }
 
+// The scorer's own caps: at most 4 screenshots of 256 KiB each, a bounded
+// game/ tree, and a text budget for the source outline in the dossier.
 const caps: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
@@ -23,12 +33,17 @@ const caps: DossierCaps = {
   game_max_bytes: 50331648,
   game_path_max_bytes: 1000,
 };
+
 try {
   writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log(`Meridian Vault dossier written to ${join(out, 'dossier.json')}`);
+  console.log(`Meridian Vault (round 2) dossier written to ${join(out, 'dossier.json')}`);
 } catch (err) {
   if (err instanceof DossierError) {
+    // A refusal names the cap that was crossed; surface it and fail loudly
+    // so a local rehearsal catches what the grader would refuse.
     console.error(`main.ts: dossier refused: ${err.message}`);
     process.exitCode = 1;
-  } else throw err;
+  } else {
+    throw err;
+  }
 }
