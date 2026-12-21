@@ -1,18 +1,30 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Meridian Vault — 1 Room, 3 Locks, Keypad Safe + Dial Door, Star-Chart Clue, Inventory &amp; Hints: Escape the Astronomer's Vault</title>
+<title>Meridian Vault — escape the astronomer's vault</title>
 <style>
-  html, body { margin: 0; padding: 0; background: #07161c; height: 100%; overflow: hidden; }
-  body { display: flex; align-items: center; justify-content: center; }
-  canvas { display: block; width: min(100vw, calc(100vh * 16 / 9)); height: auto; aspect-ratio: 16 / 9;
-           box-shadow: 0 0 60px rgba(0,0,0,.8); cursor: pointer; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: radial-gradient(120% 120% at 50% 30%, #14333f 0%, #08161c 70%);
+    display: grid; place-items: center;
+  }
+  #game {
+    display: block; touch-action: none;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.65);
+    border-radius: 6px;
+  }
+  /* Read aloud, never shown: the status line screen readers announce. */
+  #status {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
 </style>
 </head>
 <body>
-<canvas id="game" width="1280" height="720" aria-label="Meridian Vault escape room game"></canvas>
+<canvas id="game" aria-label="Meridian Vault: a one-room escape game. Click the 14 hotspots, hold items from the inventory bar, and open three chained locks: the desk drawer, the keypad safe, and the dial vault door."></canvas>
+<p id="status" role="status" aria-live="polite"></p>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
