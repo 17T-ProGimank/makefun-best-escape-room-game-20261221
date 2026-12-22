@@ -1,4 +1,4 @@
-// main.ts — hands Meridian Vault (round 2) in. The game itself is the static
+// main.ts — hands Meridian Vault (round 3) in. The game itself is the static
 // game/ folder beside this file (index.html + ES modules, no library, no
 // network); this program copies game/ and screenshots/ to the output
 // directory and writes dossier.json, the summary the judge reads, with the
@@ -36,7 +36,7 @@ const caps: DossierCaps = {
 
 try {
   writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log(`Meridian Vault (round 2) dossier written to ${join(out, 'dossier.json')}`);
+  console.log(`Meridian Vault (round 3) dossier written to ${join(out, 'dossier.json')}`);
 } catch (err) {
   if (err instanceof DossierError) {
     // A refusal names the cap that was crossed; surface it and fail loudly
