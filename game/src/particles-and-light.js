@@ -1,169 +1,102 @@
-// particles-and-light.js — shared canvas drawing helpers, glow, dust motes,
-// candle flames and unlock particle bursts for Meridian Vault.
+// particles-and-light.js — dust motes in the moonbeam, candle flicker,
+// pickup sparkles and the eclipse burst. All procedural canvas work with a
+// seeded RNG so screenshot states (seed=1) render identically every time.
 
-export const INK = '#f3e5c3';
-export const GOLD = '#e8b84b';
-export const GOLD_DARK = '#9a742a';
-export const TEAL_DEEP = '#0d2b33';
-export const PANEL_BG = 'rgba(10, 32, 40, 0.94)';
-
-export function roundedRect(ctx, x, y, w, h, r) {
-  const rad = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rad);
-  ctx.arcTo(x + w, y + h, x, y + h, rad);
-  ctx.arcTo(x, y + h, x, y, rad);
-  ctx.arcTo(x, y, x + w, y, rad);
-  ctx.closePath();
-}
-
-export function fillRounded(ctx, x, y, w, h, r, fill, stroke, lineWidth = 2) {
-  roundedRect(ctx, x, y, w, h, r);
-  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
-}
-
-export function verticalGradient(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  for (const [at, color] of stops) g.addColorStop(at, color);
-  return g;
-}
-
-export function radialGlow(ctx, x, y, radius, color, alpha) {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  g.addColorStop(0, color);
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = g;
-  ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-  ctx.restore();
-}
-
-export function drawText(ctx, text, x, y, opts = {}) {
-  ctx.save();
-  ctx.font = opts.font || '600 16px Georgia, "Times New Roman", serif';
-  ctx.fillStyle = opts.color || INK;
-  ctx.textAlign = opts.align || 'left';
-  ctx.textBaseline = opts.baseline || 'middle';
-  if (opts.shadow) { ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 2; }
-  ctx.fillText(text, x, y);
-  ctx.restore();
-}
-
-// Deterministic pseudo-random from an integer seed (stable art, stable shots).
-export function seededRandom(seed) {
-  let s = (seed * 2654435761) >>> 0;
-  return () => {
+export function makeSeededRng(seed) {
+  let s = (seed >>> 0) || 1;
+  return function next() {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
 }
 
-export function drawDustMotes(ctx, t, region, count = 46) {
-  const rand = seededRandom(77);
-  ctx.save();
-  for (let i = 0; i < count; i++) {
-    const baseX = region.x + rand() * region.w;
-    const baseY = region.y + rand() * region.h;
-    const drift = Math.sin(t * 0.35 + i * 1.7) * 9;
-    const fall = ((t * 4 + i * 23) % region.h);
-    const y = region.y + ((baseY - region.y + fall) % region.h);
-    ctx.globalAlpha = 0.10 + 0.16 * (0.5 + 0.5 * Math.sin(t * 1.3 + i));
-    ctx.fillStyle = '#ffe9b0';
-    ctx.beginPath();
-    ctx.arc(baseX + drift, y, 1.4 + (i % 3) * 0.5, 0, Math.PI * 2);
-    ctx.fill();
+export class ParticleField {
+  constructor(seed = 1) {
+    this.rng = makeSeededRng(seed);
+    this.motes = Array.from({ length: 70 }, () => ({
+      x: this.rng() * 1280,
+      y: 100 + this.rng() * 480,
+      r: 0.8 + this.rng() * 1.9,
+      drift: 2 + this.rng() * 7,
+      phase: this.rng() * Math.PI * 2,
+    }));
+    this.bursts = [];
   }
-  ctx.restore();
-}
 
-export function drawCandleFlame(ctx, x, y, t, scale = 1) {
-  const flicker = Math.sin(t * 11 + x) * 1.6 + Math.sin(t * 23 + y) * 0.9;
-  radialGlow(ctx, x, y - 8 * scale, 52 * scale, 'rgba(255,180,70,0.55)', 0.55);
-  ctx.save();
-  ctx.translate(x + flicker * 0.4, y);
-  ctx.scale(scale, scale);
-  const flame = ctx.createLinearGradient(0, 0, 0, -26);
-  flame.addColorStop(0, '#ff8a2a');
-  flame.addColorStop(0.55, '#ffc94d');
-  flame.addColorStop(1, '#fff3c4');
-  ctx.fillStyle = flame;
-  ctx.beginPath();
-  ctx.moveTo(-6, 0);
-  ctx.quadraticCurveTo(-7, -14, flicker, -27);
-  ctx.quadraticCurveTo(7, -14, 6, 0);
-  ctx.quadraticCurveTo(0, 4, -6, 0);
-  ctx.fill();
-  ctx.fillStyle = '#fff8dd';
-  ctx.beginPath();
-  ctx.ellipse(0, -7, 2.6, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-// A short burst of gold sparks; main.js owns the live particle list.
-export function spawnBurst(particles, x, y, count = 42, color = '#ffd76a') {
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + (i % 5) * 0.13;
-    const speed = 60 + (i % 7) * 26;
-    particles.push({
-      x, y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 70,
-      life: 0.9 + (i % 4) * 0.18,
-      age: 0,
-      color,
-      size: 2 + (i % 3),
-    });
+  burst(x, y, color = '#ffd98a', count = 26) {
+    for (let i = 0; i < count; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const speed = 30 + this.rng() * 130;
+      this.bursts.push({
+        x, y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - 40,
+        life: 0.9 + this.rng() * 0.7,
+        age: 0, color,
+        r: 1.6 + this.rng() * 2.6,
+      });
+    }
   }
-}
 
-export function stepAndDrawParticles(ctx, particles, dt) {
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-    p.age += dt;
-    if (p.age >= p.life) { particles.splice(i, 1); continue; }
-    p.vy += 260 * dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
+  update(dt) {
+    for (const p of this.bursts) {
+      p.age += dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 90 * dt; // gentle gravity, sparks settle
+      p.vx *= 0.985;
+    }
+    this.bursts = this.bursts.filter((p) => p.age < p.life);
+  }
+
+  draw(ctx, t) {
     ctx.save();
-    ctx.globalAlpha = 1 - p.age / p.life;
-    ctx.fillStyle = p.color;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-    ctx.fill();
+    for (const m of this.motes) {
+      const x = m.x + Math.sin(t * 0.25 + m.phase) * m.drift;
+      const y = m.y + Math.cos(t * 0.18 + m.phase) * m.drift * 0.6;
+      const twinkle = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(t * 1.4 + m.phase * 3));
+      ctx.fillStyle = `rgba(255, 233, 176, ${twinkle.toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(x, y, m.r, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const p of this.bursts) {
+      const fade = 1 - p.age / p.life;
+      ctx.globalAlpha = Math.max(0, fade);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
   }
 }
 
-export function drawLockTag(ctx, x, y, text, open, align = 'center') {
+// Warm radial glow used by candles, the lamp and the dawn door.
+export function drawGlow(ctx, x, y, radius, color, alpha) {
+  const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.save();
-  ctx.font = '700 15px Georgia, serif';
-  const w = ctx.measureText(text).width + 30;
-  const left = align === 'center' ? x - w / 2 : x;
-  fillRounded(ctx, left, y - 14, w, 28, 14,
-    open ? 'rgba(24, 84, 52, 0.95)' : 'rgba(74, 48, 14, 0.95)',
-    open ? '#7fd79a' : GOLD, 2);
-  drawText(ctx, `${open ? '\u2713' : '\u25c6'} ${text}`, left + w / 2, y + 1, {
-    font: '700 15px Georgia, serif',
-    color: open ? '#c9f2d4' : '#ffe1a0',
-    align: 'center',
-  });
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = grad;
+  ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
   ctx.restore();
-  return w;
 }
 
-export function drawHoverLabel(ctx, x, y, text) {
+// One candle flame with a deterministic flicker (seeded by position + time,
+// so a screenshot at a fixed t always looks the same).
+export function drawCandleFlame(ctx, x, y, t, seedPhase = 0) {
+  const flicker = Math.sin(t * 11 + seedPhase) * 0.16 + Math.sin(t * 23 + seedPhase * 2) * 0.09;
+  const h = 22 * (1 + flicker);
+  const lean = Math.sin(t * 7 + seedPhase) * 2.4;
   ctx.save();
-  ctx.font = '700 16px Georgia, serif';
-  const w = ctx.measureText(text).width + 34;
-  const left = Math.max(10, Math.min(1270 - w, x - w / 2));
-  const top = Math.max(122, y - 44);
-  fillRounded(ctx, left, top, w, 32, 16, 'rgba(8, 26, 34, 0.96)', GOLD, 2);
-  drawText(ctx, `\u25b8 ${text}`, left + w / 2, top + 17, {
-    font: '700 16px Georgia, serif', color: '#ffe9b0', align: 'center',
-  });
+  drawGlow(ctx, x, y - 8, 74, 'rgba(255, 190, 90, 0.55)', 0.85);
+  ctx.fillStyle = '#ffb84d';
+  ctx.beginPath();
+  ctx.moveTo(x - 6, y);
+  ctx.quadraticCurveTo(x - 7, y - h * 0.6, x + lean, y - h);
+  ctx.quadraticCurveTo(x + 7, y - h * 0.6, x + 6, y);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff3c4';
+  ctx.beginPath();
+  ctx.ellipse(x + lean * 0.4, y - h * 0.32, 3, h * 0.3, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }

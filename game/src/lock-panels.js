@@ -1,377 +1,389 @@
-// lock-panels.js — the close-up panels of Meridian Vault: LOCK 2 keypad with
-// its mural-clue inset, LOCK 3 dial door with its gilt-spine inset, the
-// telescope view, the clue journal, help, and the dawn victory card.
-// Each draw function also returns its clickable buttons for main.js.
+// lock-panels.js — the close-up panels of Meridian Vault: keypad safe
+// (LOCK 2), symbol dial door (LOCK 3), pendulum clock, telescope view,
+// clue journal, help and the graded victory screen. Each mechanism panel
+// shows its clue inset beside it, so the reasoning is visible in a single
+// screenshot. The eclipse finale panel lives in eclipse-finale.js.
 
-import {
-  INK, GOLD, fillRounded, verticalGradient, drawText, radialGlow, seededRandom,
-} from './particles-and-light.js';
-import { DIAL_SYMBOLS, endingText, starRating } from './puzzle-chain.js';
-import { drawSymbol } from './room-scene.js';
-import { drawItemIcon, formatClock, wrapText } from './inventory-hud.js';
+import { DIAL_SYMBOLS, endingFor } from './puzzle-chain.js';
+import { clockFaceText, clockFeedback } from './clock-chain.js';
+import { MODES, formatClock, wrapText } from './modes-and-endings.js';
+import { drawGlow } from './particles-and-light.js';
 
-function panelShell(ctx, x, y, w, h, title, subtitle) {
+const PANEL = { x: 240, y: 104, w: 800, h: 496 };
+
+function rr(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function panelShell(ctx, state, t, title, subtitle) {
+  const shake = state.shake > 0 ? Math.sin(t * 70) * 5 : 0;
   ctx.save();
-  ctx.fillStyle = 'rgba(4, 16, 22, 0.62)';
-  ctx.fillRect(0, 118, 1280, 478);
-  ctx.restore();
-  fillRounded(ctx, x, y, w, h, 18,
-    verticalGradient(ctx, y, y + h, [[0, '#14333f'], [1, '#0b232d']]), GOLD, 3);
-  fillRounded(ctx, x + 10, y + 10, w - 20, h - 20, 13, null, 'rgba(232,184,75,0.35)', 1.5);
-  drawText(ctx, title, x + w / 2, y + 38, {
-    font: '700 27px Georgia, serif', color: '#ffe9b0', align: 'center', shadow: true,
-  });
+  ctx.fillStyle = 'rgba(3, 10, 17, 0.72)';
+  ctx.fillRect(0, 0, 1280, 720);
+  ctx.translate(shake, 0);
+  ctx.fillStyle = '#102636';
+  ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 3;
+  rr(ctx, PANEL.x, PANEL.y, PANEL.w, PANEL.h, 18); ctx.fill(); ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd98a';
+  ctx.font = 'bold 38px Georgia, serif';
+  ctx.fillText(title, 640, PANEL.y + 54);
   if (subtitle) {
-    drawText(ctx, subtitle, x + w / 2, y + 66, {
-      font: 'italic 600 15.5px Georgia, serif', color: '#b9cdd4', align: 'center',
-    });
+    ctx.fillStyle = '#e8f2f8';
+    ctx.font = 'bold 21px Georgia, serif';
+    ctx.fillText(subtitle, 640, PANEL.y + 88);
+  }
+  return shake;
+}
+
+function drawButtons(ctx, buttons, hoverId, primaryId = null) {
+  for (const b of buttons) {
+    const hover = hoverId === b.id;
+    const primary = b.id === primaryId;
+    ctx.fillStyle = primary ? (hover ? '#e8b64d' : '#c9a24d') : hover ? '#1d4258' : '#16344a';
+    ctx.strokeStyle = hover ? '#ffd98a' : '#4d7d94';
+    ctx.lineWidth = hover ? 3 : 2;
+    rr(ctx, b.x, b.y, b.w, b.h, 12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = primary ? '#241a04' : '#e8f2f8';
+    ctx.font = `bold ${b.fontSize || 22}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 8);
   }
 }
 
-function panelButton(ctx, button, hoverId, opts = {}) {
-  const hovered = hoverId === `panel:${button.id}`;
-  fillRounded(ctx, button.x, button.y, button.w, button.h, 11,
-    opts.fill || (hovered ? '#2c5a68' : '#1a4250'),
-    opts.stroke || (hovered ? '#ffd76a' : GOLD),
-    hovered ? 3 : 2);
-  drawText(ctx, button.label, button.x + button.w / 2, button.y + button.h / 2 + 1, {
-    font: opts.font || '700 18px Georgia, serif',
-    color: opts.color || '#ffe9b0', align: 'center',
-  });
-  return button;
-}
+const CLOSE = { id: 'close', x: PANEL.x + PANEL.w - 64, y: PANEL.y + 14, w: 48, h: 48, label: '\u2715' };
 
-function closeButton(ctx, x, y, hoverId) {
-  return panelButton(ctx,
-    { id: 'close', label: '\u2715 CLOSE', x, y, w: 118, h: 40 }, hoverId,
-    { font: '700 15px Georgia, serif' });
-}
+// --- LOCK 2: keypad safe -------------------------------------------------------
 
-// --- LOCK 2: keypad safe ---------------------------------------------------
-
-export function drawKeypadPanel(ctx, state, t, hoverId) {
-  const x = 330;
-  const y = 134;
-  const w = 620;
-  const h = 452;
-  panelShell(ctx, x, y, w, h, '\u25c6 LOCK 2 \u00b7 KEYPAD SAFE',
-    'four digits \u2014 the mural remembers them');
+export function keypadButtons() {
   const buttons = [];
-  // Left: mural clue inset, exactly what the lens showed.
-  const ix = x + 34;
-  const iy = y + 96;
-  fillRounded(ctx, ix, iy, 258, 252, 12,
-    verticalGradient(ctx, iy, iy + 252, [[0, '#10294e'], [1, '#0d2242']]), GOLD, 2.2);
-  drawText(ctx, 'CLUE \u00b7 STAR-CHART MURAL', ix + 129, iy + 26, {
-    font: '700 14.5px Georgia, serif', color: '#ffe9b0', align: 'center',
+  const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '\u232B'];
+  digits.forEach((d, i) => {
+    buttons.push({
+      id: `key-${d}`, label: d, fontSize: 30,
+      x: 470 + (i % 3) * 116, y: 316 + Math.floor(i / 3) * 66, w: 100, h: 56,
+    });
   });
-  const rand = seededRandom(99);
-  ctx.save();
-  for (let i = 0; i < 60; i++) {
-    ctx.globalAlpha = 0.3 + rand() * 0.7;
-    ctx.fillStyle = '#dbe9ff';
-    ctx.beginPath();
-    ctx.arc(ix + 12 + rand() * 234, iy + 44 + rand() * 168, 1 + rand() * 1.4, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-  const stars = [
-    { px: ix + 46, py: iy + 176, n: '4' },
-    { px: ix + 102, py: iy + 112, n: '7' },
-    { px: ix + 162, py: iy + 146, n: '2' },
-    { px: ix + 218, py: iy + 76, n: '9' },
-  ];
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255,215,106,0.9)';
-  ctx.lineWidth = 2.6;
-  ctx.setLineDash([6, 5]);
-  ctx.beginPath();
-  stars.forEach((s, i) => (i === 0 ? ctx.moveTo(s.px, s.py) : ctx.lineTo(s.px, s.py)));
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-  for (const s of stars) {
-    radialGlow(ctx, s.px, s.py, 28, 'rgba(255,215,106,0.8)', 0.8);
-    drawSymbol(ctx, 'STAR', s.px, s.py, 13, '#ffe9a8');
-    if (state.muralRead) {
-      ctx.fillStyle = '#e8b84b';
-      ctx.beginPath(); ctx.arc(s.px + 17, s.py - 17, 13, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#7a5510'; ctx.lineWidth = 2; ctx.stroke();
-      drawText(ctx, s.n, s.px + 17, s.py - 16, {
-        font: '700 17px Georgia, serif', color: '#2a1c05', align: 'center',
-      });
-    } else {
-      drawText(ctx, '?', s.px + 17, s.py - 17, {
-        font: '700 16px Georgia, serif', color: 'rgba(219,233,255,0.85)', align: 'center',
-      });
-    }
-  }
-  drawText(ctx, state.muralRead
-    ? 'west to east:  4 \u00b7 7 \u00b7 2 \u00b7 9'
-    : 'unread \u2014 find a lens first', ix + 129, iy + 228, {
-    font: '700 16.5px Georgia, serif',
-    color: state.muralRead ? '#ffd76a' : '#b9cdd4', align: 'center',
-  });
-  // Right: display + keypad grid.
-  const kx = x + 330;
-  const shake = state.keypadShake > 0 ? Math.sin(t * 70) * 4 : 0;
-  ctx.save();
-  ctx.translate(shake, 0);
-  fillRounded(ctx, kx, iy, 252, 58, 10, '#08161c', '#7fd79a', 2.2);
-  const shown = (state.keypadEntry || '').padEnd(4, '\u00b7').split('').join(' ');
-  drawText(ctx, shown, kx + 126, iy + 30, {
-    font: '700 34px "Courier New", monospace', color: '#a8e6bb', align: 'center',
-  });
-  ctx.restore();
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '\u232b'];
-  keys.forEach((key, i) => {
-    const col = i % 3;
-    const row = Math.floor(i / 3);
-    const button = {
-      id: `key:${key}`, label: key,
-      x: kx + col * 86, y: iy + 74 + row * 56, w: 80, h: 50,
-    };
-    buttons.push(panelButton(ctx, button, hoverId, { font: '700 23px Georgia, serif' }));
-  });
-  drawText(ctx, 'type digits or click \u00b7 Esc closes', x + 34, y + h - 32, {
-    font: 'italic 600 14px Georgia, serif', color: '#a9c6cf',
-  });
-  buttons.push(closeButton(ctx, x + w - 152, y + h - 56, hoverId));
+  buttons.push(CLOSE);
   return buttons;
 }
 
-// --- LOCK 3: dial door -----------------------------------------------------
+export function drawKeypadPanel(ctx, state, hoverId, t) {
+  panelShell(ctx, state, t, 'LOCK 2 \u00b7 KEYPAD SAFE',
+    state.muralRead ? 'The mural read 4 \u00b7 7 \u00b7 2 \u00b7 9, west to east.' : 'Four digits. The wall remembers them \u2014 with the right lens.');
+  // Entry display.
+  ctx.fillStyle = '#0a1c28';
+  ctx.strokeStyle = '#4d7d94'; ctx.lineWidth = 2;
+  rr(ctx, 470, 222, 332, 72, 12); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffd98a';
+  ctx.font = 'bold 52px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(state.keypadEntry.padEnd(4, '\u00b7').split('').join(' '), 636, 276);
+  // Mural clue inset.
+  ctx.fillStyle = '#102a40';
+  ctx.strokeStyle = '#c9a24d'; ctx.lineWidth = 3;
+  rr(ctx, 836, 222, 172, 250, 10); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffd98a';
+  ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillText('MURAL CLUE', 922, 252);
+  ctx.font = 'bold 15px Georgia, serif';
+  ctx.fillStyle = '#b9d2de';
+  ctx.fillText('MIDNIGHT MERIDIAN', 922, 276);
+  const digits = ['4', '7', '2', '9'];
+  for (let i = 0; i < 4; i++) {
+    const x = 872 + i * 36;
+    ctx.fillStyle = '#ffe9b0';
+    ctx.font = 'bold 22px Georgia, serif';
+    ctx.fillText('\u2605', x, 330);
+    ctx.font = 'bold 34px Georgia, serif';
+    ctx.fillStyle = state.muralRead ? '#ffd98a' : 'rgba(200,220,235,0.35)';
+    ctx.fillText(state.muralRead ? digits[i] : '?', x, 376);
+  }
+  ctx.font = 'bold 15px Georgia, serif';
+  ctx.fillStyle = '#b9d2de';
+  ctx.fillText(state.muralRead ? 'read through the lens' : 'needs the STAR LENS', 922, 420);
+  drawButtons(ctx, keypadButtons(), hoverId);
+  ctx.restore();
+}
 
-export function drawDialPanel(ctx, state, t, hoverId) {
-  const x = 292;
-  const y = 134;
-  const w = 696;
-  const h = 452;
-  panelShell(ctx, x, y, w, h, '\u25c6 LOCK 3 \u00b7 DIAL VAULT DOOR',
-    'three rings \u00b7 one crank \u00b7 oil before force');
+// --- LOCK 3: symbol dial door --------------------------------------------------
+
+export function dialButtons(state) {
   const buttons = [];
-  // Left: gilt-spine clue inset.
-  const ix = x + 32;
-  const iy = y + 94;
-  fillRounded(ctx, ix, iy, 216, 262, 12, '#1d1208', GOLD, 2.2);
-  drawText(ctx, 'CLUE \u00b7 GILT SPINES', ix + 108, iy + 26, {
-    font: '700 14.5px Georgia, serif', color: '#ffe9b0', align: 'center',
-  });
-  const spines = [
-    ['MOON', '#7a2e2e'], ['STAR', '#274e6d'], ['COMET', '#2e5d43'],
-  ];
-  spines.forEach(([symbol, color], i) => {
-    const sx = ix + 26 + i * 58;
-    fillRounded(ctx, sx, iy + 48, 48, 150, 5,
-      verticalGradient(ctx, iy + 48, iy + 198, [[0, '#a87e1c'], [1, '#6d5010']]), GOLD, 2.4);
-    fillRounded(ctx, sx + 6, iy + 58, 36, 130, 4, color, null);
-    drawSymbol(ctx, symbol, sx + 24, iy + 104, 14, '#fff0bc');
-    drawText(ctx, symbol, sx + 24, iy + 160, {
-      font: '700 11px Georgia, serif', color: '#ffe9b0', align: 'center',
-    });
-    drawText(ctx, String(i + 1), sx + 24, iy + 216, {
-      font: '700 15px Georgia, serif', color: '#ffd76a', align: 'center',
-    });
-  });
-  drawText(ctx, 'left to right, as shelved', ix + 108, iy + 240, {
-    font: 'italic 600 13.5px Georgia, serif', color: '#d8c493', align: 'center',
-  });
-  if (state.inventory.includes('gilt-bookmark')) {
-    drawText(ctx, 'bookmark confirms the order', ix + 108, iy + 284, {
-      font: 'italic 700 13px Georgia, serif', color: '#ffd98a', align: 'center',
-    });
-  }
-  // Right: three big rings with step buttons.
-  const ringY = y + 196;
-  state.dial.forEach((symbolIndex, ring) => {
-    const cx = x + 356 + ring * 118;
-    buttons.push(panelButton(ctx,
-      { id: `ring-up:${ring}`, label: '\u25b2', x: cx - 30, y: ringY - 96, w: 60, h: 38 },
-      hoverId, { font: '700 17px Georgia, serif' }));
-    ctx.fillStyle = '#101e26';
-    ctx.beginPath(); ctx.arc(cx, ringY, 50, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = GOLD; ctx.lineWidth = 4; ctx.stroke();
-    ctx.strokeStyle = 'rgba(232,184,75,0.35)'; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(cx, ringY, 41, 0, Math.PI * 2); ctx.stroke();
-    // Neighbour symbols ghosted above/below, like a real dial window.
-    const prev = DIAL_SYMBOLS[(symbolIndex + DIAL_SYMBOLS.length - 1) % DIAL_SYMBOLS.length];
-    const next = DIAL_SYMBOLS[(symbolIndex + 1) % DIAL_SYMBOLS.length];
-    drawSymbol(ctx, prev, cx, ringY - 33, 6.5, 'rgba(185,205,212,0.38)');
-    drawSymbol(ctx, next, cx, ringY + 33, 6.5, 'rgba(185,205,212,0.38)');
-    drawSymbol(ctx, DIAL_SYMBOLS[symbolIndex], cx, ringY, 24, '#ffe9a8');
-    drawText(ctx, DIAL_SYMBOLS[symbolIndex], cx, ringY + 70, {
-      font: '700 16px Georgia, serif', color: INK, align: 'center',
-    });
-    buttons.push(panelButton(ctx,
-      { id: `ring-down:${ring}`, label: '\u25bc', x: cx - 30, y: ringY + 84, w: 60, h: 38 },
-      hoverId, { font: '700 17px Georgia, serif' }));
-  });
-  // Gear status + action buttons.
-  const statusY = y + h - 118;
-  const gearText = !state.gearFitted
-    ? (state.inventory.includes('crank-gear')
-      ? 'Crank gear in hand \u2014 fit it into the socket.'
-      : 'Socket empty \u2014 the crank gear is locked in the safe.')
-    : state.gearOiled
-      ? 'Crank fitted and oiled. Set the rings, then turn.'
-      : 'Crank fitted but RUSTED \u2014 it needs oil (globe?).';
-  drawText(ctx, gearText, x + 468, statusY, {
-    font: '700 15.5px Georgia, serif',
-    color: state.gearOiled ? '#a8e6bb' : '#ffd98a', align: 'center',
-  });
-  const shake = state.keypadShake > 0 ? Math.sin(t * 70) * 3 : 0;
-  ctx.save();
-  ctx.translate(shake, 0);
-  if (!state.gearFitted && state.inventory.includes('crank-gear')) {
-    buttons.push(panelButton(ctx,
-      { id: 'fit-gear', label: '\u2699 FIT CRANK GEAR', x: x + 356, y: statusY + 18, w: 224, h: 48 },
-      hoverId));
-  } else if (state.gearFitted && !state.gearOiled) {
-    buttons.push(panelButton(ctx,
-      { id: 'oil-gear', label: '\u{1F6E2} OIL THE CRANK', x: x + 356, y: statusY + 18, w: 224, h: 48 },
-      hoverId));
-  }
-  buttons.push(panelButton(ctx,
-    { id: 'turn-crank', label: '\u27f3 TURN CRANK', x: x + 592 - 96, y: statusY + 18, w: 192, h: 48 },
-    hoverId, {
-      fill: hoverId === 'panel:turn-crank' ? '#7a5510' : '#5d430c',
-      color: '#fff0bc',
-    }));
-  ctx.restore();
-  buttons.push(closeButton(ctx, x + 32, y + h - 56, hoverId));
-  return buttons;
-}
-
-// --- telescope, journal, help, victory -------------------------------------
-
-export function drawTelescopePanel(ctx, state, t, hoverId) {
-  const x = 360;
-  const y = 132;
-  const w = 560;
-  const h = 452;
-  panelShell(ctx, x, y, w, h, '\u{1F52D} THROUGH THE TELESCOPE',
-    'tonight\u2019s comet, exactly where the chart promised');
-  const cx = x + w / 2;
-  const cy = y + 238;
-  ctx.save();
-  ctx.beginPath(); ctx.arc(cx, cy, 142, 0, Math.PI * 2); ctx.clip();
-  const sky = verticalGradient(ctx, cy - 142, cy + 142, [[0, '#081a36'], [1, '#1d4a72']]);
-  ctx.fillStyle = sky;
-  ctx.fillRect(cx - 142, cy - 142, 284, 284);
-  const rand = seededRandom(4242);
-  for (let i = 0; i < 110; i++) {
-    ctx.globalAlpha = 0.3 + rand() * 0.7;
-    ctx.fillStyle = '#eaf2ff';
-    ctx.beginPath();
-    ctx.arc(cx - 142 + rand() * 284, cy - 142 + rand() * 284, 0.7 + rand() * 1.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  radialGlow(ctx, cx + 52, cy - 48, 92, 'rgba(255,220,130,0.85)', 0.85);
-  drawSymbol(ctx, 'COMET', cx + 34, cy - 30, 58, '#ffe9a8');
-  drawSymbol(ctx, 'MOON', cx - 88, cy + 74, 22, 'rgba(219,233,255,0.9)');
-  drawSymbol(ctx, 'STAR', cx - 52, cy - 88, 15, '#fff3c4');
-  ctx.restore();
-  ctx.strokeStyle = GOLD;
-  ctx.lineWidth = 5;
-  ctx.beginPath(); ctx.arc(cx, cy, 142, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = 'rgba(232,184,75,0.4)';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(cx - 142, cy); ctx.lineTo(cx + 142, cy);
-  ctx.moveTo(cx, cy - 142); ctx.lineTo(cx, cy + 142);
-  ctx.stroke();
-  drawText(ctx, 'MOON \u00b7 STAR \u00b7 COMET \u2014 the sky agrees with the bookshelf.',
-    cx, y + h - 64, {
-      font: 'italic 700 16px Georgia, serif', color: '#ffe9b0', align: 'center',
-    });
-  return [closeButton(ctx, x + w - 152, y + h - 56, hoverId)];
-}
-
-export function drawJournalPanel(ctx, state, hoverId) {
-  const x = 330;
-  const y = 132;
-  const w = 620;
-  const h = 452;
-  panelShell(ctx, x, y, w, h, '\u{1F4D6} CLUE JOURNAL',
-    'everything the room has told you so far');
-  if (state.journal.length === 0) {
-    drawText(ctx, 'No clues yet. Search the room \u2014 start with what looks lifted, hollow or gilt.',
-      x + w / 2, y + 150, {
-        font: 'italic 600 16px Georgia, serif', color: '#b9cdd4', align: 'center',
-      });
-  }
-  let ly = y + 112;
-  for (const entry of state.journal.slice(-9)) {
-    drawSymbol(ctx, 'STAR', x + 52, ly, 7, GOLD);
-    const used = wrapText(ctx, entry, x + 74, ly, w - 116, 21, {
-      font: '600 16px Georgia, serif', color: INK, maxLines: 2,
-    });
-    ly += used * 21 + 13;
-    if (ly > y + h - 80) break;
-  }
-  return [closeButton(ctx, x + w - 152, y + h - 56, hoverId)];
-}
-
-export function drawHelpPanel(ctx, state, hoverId) {
-  const x = 330;
-  const y = 132;
-  const w = 620;
-  const h = 452;
-  panelShell(ctx, x, y, w, h, '? HOW TO ESCAPE',
-    'one room \u00b7 three locks \u00b7 dawn is waiting');
-  const lines = [
-    ['\u{1F5B1} Click', 'Search the 14 hotspots: rug, drawer, bookshelf, mural, telescope, globe, candles, clock, window, lamp, papers, safe, dial door.'],
-    ['\u{1F392} Items', 'Click an inventory item to hold it (keys 1\u20138), then click where to use it. The key opens the drawer; the lens reads the mural.'],
-    ['\u{1F510} Locks', 'LOCK 1 desk drawer \u2192 LOCK 2 keypad safe \u2192 LOCK 3 dial door. Each lock\u2019s clue is hidden in plain sight.'],
-    ['\u{1F4A1} Hints', 'HINT gives a 3-step ladder for the current lock, +30s each. JOURNAL (J) re-reads every clue found.'],
-    ['\u2328 Keys', 'Digits type on the keypad. Esc closes panels. H = hint, J = journal.'],
-    ['\u2605 Score', 'Faster with fewer hints earns more stars. The clock starts when the door clicks shut.'],
-  ];
-  let ly = y + 118;
-  for (const [head, body] of lines) {
-    drawText(ctx, head, x + 44, ly, {
-      font: '700 17px Georgia, serif', color: '#ffd76a',
-    });
-    const used = wrapText(ctx, body, x + 150, ly, w - 194, 21, {
-      font: '600 15.5px Georgia, serif', color: INK, maxLines: 3,
-    });
-    ly += Math.max(34, used * 21 + 12);
-  }
-  return [closeButton(ctx, x + w - 152, y + h - 56, hoverId)];
-}
-
-export function drawVictoryCard(ctx, state, elapsedSeconds, hoverId) {
-  const x = 340;
-  const y = 168;
-  const w = 600;
-  const h = 372;
-  fillRounded(ctx, x, y, w, h, 20,
-    verticalGradient(ctx, y, y + h, [[0, 'rgba(30,42,52,0.96)'], [1, 'rgba(12,30,38,0.96)']]),
-    GOLD, 3.5);
-  drawText(ctx, '\u2600 YOU ESCAPED \u2600', x + w / 2, y + 54, {
-    font: '700 40px Georgia, serif', color: '#ffe9b0', align: 'center', shadow: true,
-  });
-  drawText(ctx, 'MOON \u00b7 STAR \u00b7 COMET \u2014 the Meridian Vault opens to dawn',
-    x + w / 2, y + 92, {
-      font: 'italic 600 16.5px Georgia, serif', color: '#ffd98a', align: 'center',
-    });
-  const stars = starRating(elapsedSeconds, state.hintsUsed);
   for (let i = 0; i < 3; i++) {
-    drawSymbol(ctx, 'STAR', x + w / 2 - 64 + i * 64, y + 148, 27,
-      i < stars ? '#ffd76a' : 'rgba(185,205,212,0.35)');
+    buttons.push({ id: `dial-${i}`, label: `Ring ${i + 1}: turn`, fontSize: 20, x: 330 + i * 220, y: 430, w: 200, h: 54 });
   }
-  drawText(ctx, `time ${formatClock(elapsedSeconds)}   \u00b7   hints ${state.hintsUsed}   \u00b7   locks 3/3`,
-    x + w / 2, y + 198, {
-      font: '700 19px Georgia, serif', color: INK, align: 'center',
-    });
-  wrapText(ctx, endingText(state), x + 60, y + 238, w - 120, 24, {
-    font: 'italic 600 16.5px Georgia, serif', color: '#d8e4e8',
-    align: 'center', maxLines: 3,
+  buttons.push({
+    id: 'fit-gear', fontSize: 19, x: 330, y: 500, w: 200, h: 54,
+    label: state.gearFitted ? 'Crank fitted \u2713' : 'FIT CRANK GEAR',
   });
-  const again = { id: 'again', label: '\u21bb PLAY AGAIN', x: x + w / 2 - 110, y: y + h - 70, w: 220, h: 50 };
-  return [panelButton(ctx, again, hoverId, {
-    fill: hoverId === 'panel:again' ? '#7a5510' : '#5d430c', color: '#fff0bc',
-    font: '700 19px Georgia, serif',
-  })];
+  buttons.push({
+    id: 'oil-gear', fontSize: 19, x: 550, y: 500, w: 200, h: 54,
+    label: state.gearOiled ? 'Crank oiled \u2713' : 'OIL THE CRANK',
+  });
+  buttons.push({ id: 'turn-crank', label: 'TURN CRANK', fontSize: 22, x: 770, y: 500, w: 200, h: 54 });
+  buttons.push(CLOSE);
+  return buttons;
+}
+
+const SYMBOL_GLYPHS = { MOON: '\u263E', STAR: '\u2605', COMET: '\u2604', EYE: '\u25C9', WAVE: '\u224B', KEY: '\u26BF' };
+
+export function drawDialPanel(ctx, state, hoverId, t) {
+  panelShell(ctx, state, t, 'LOCK 3 \u00b7 DIAL VAULT DOOR',
+    'Gilt spines spell the order. Fit the crank, oil the rust, then turn.');
+  for (let i = 0; i < 3; i++) {
+    const cx = 430 + i * 220, cy = 316;
+    ctx.strokeStyle = '#c9a24d'; ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.arc(cx, cy, 74, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,217,138,0.4)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(cx, cy, 58, 0, Math.PI * 2); ctx.stroke();
+    const symbol = DIAL_SYMBOLS[state.dial[i]];
+    ctx.fillStyle = '#ffd98a';
+    ctx.font = 'bold 54px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(SYMBOL_GLYPHS[symbol], cx, cy + 6);
+    ctx.font = 'bold 24px Georgia, serif';
+    ctx.fillStyle = '#e8f2f8';
+    ctx.fillText(symbol, cx, cy + 44);
+  }
+  ctx.fillStyle = '#b9d2de';
+  ctx.font = 'bold 19px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Gilt spines + bookmark:  MOON \u00b7 STAR \u00b7 COMET', 640, 216);
+  drawButtons(ctx, dialButtons(state), hoverId, 'turn-crank');
+  ctx.restore();
+}
+
+// --- pendulum clock --------------------------------------------------------------
+
+export function clockButtons(state) {
+  return [
+    { id: 'hour-minus', label: 'Hour \u2212', fontSize: 21, x: 360, y: 452, w: 150, h: 56 },
+    { id: 'hour-plus', label: 'Hour +', fontSize: 21, x: 526, y: 452, w: 150, h: 56 },
+    { id: 'minute-minus', label: 'Minute \u2212', fontSize: 21, x: 692, y: 452, w: 150, h: 56 },
+    { id: 'minute-plus', label: 'Minute +', fontSize: 21, x: 858, y: 452, w: 150, h: 56 },
+    CLOSE,
+  ];
+}
+
+export function drawClockPanel(ctx, state, hoverId, t) {
+  panelShell(ctx, state, t, 'THE PENDULUM CLOCK',
+    'Journal: \u201cWhen both hands kiss the meridian \u2014 MIDNIGHT, 12:00 \u2014 the clock gives up its silver.\u201d');
+  const cx = 520, cy = 330;
+  ctx.fillStyle = '#f3e5c3';
+  ctx.strokeStyle = '#c9a24d'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.arc(cx, cy, 104, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#4a3410';
+  ctx.font = 'bold 30px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('12', cx, cy - 66);
+  ctx.fillText('6', cx, cy + 86);
+  ctx.fillText('3', cx + 76, cy + 10);
+  ctx.fillText('9', cx - 76, cy + 10);
+  const hourAng = ((state.clockHour % 12) + state.clockMinute / 60) / 12 * Math.PI * 2 - Math.PI / 2;
+  const minAng = state.clockMinute / 60 * Math.PI * 2 - Math.PI / 2;
+  ctx.strokeStyle = '#241a04'; ctx.lineCap = 'round';
+  ctx.lineWidth = 11;
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(hourAng) * 58, cy + Math.sin(hourAng) * 58); ctx.stroke();
+  ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(minAng) * 84, cy + Math.sin(minAng) * 84); ctx.stroke();
+  // Digital readout + feedback + compartment.
+  ctx.fillStyle = '#0a1c28';
+  ctx.strokeStyle = '#4d7d94'; ctx.lineWidth = 2;
+  rr(ctx, 700, 252, 260, 84, 12); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = state.clockCompartmentOpen ? '#b8e986' : '#ffd98a';
+  ctx.font = 'bold 56px Georgia, serif';
+  ctx.fillText(clockFaceText(state), 830, 312);
+  ctx.fillStyle = '#e8f2f8';
+  ctx.font = 'bold 20px Georgia, serif';
+  wrapText(ctx, state.clockCompartmentOpen
+    ? 'Compartment open \u2014 SILVER WINDING KEY taken. It winds the eclipse rings.'
+    : clockFeedback(state), 830, 376, 300, 26);
+  ctx.fillStyle = '#b9d2de';
+  ctx.font = 'bold 18px Georgia, serif';
+  ctx.fillText('Mural banner agrees: MIDNIGHT MERIDIAN \u00b7 12:00', 640, 216);
+  drawButtons(ctx, clockButtons(state), hoverId);
+  ctx.restore();
+}
+
+// --- telescope, journal, help ----------------------------------------------------
+
+export function drawTelescopePanel(ctx, state, hoverId, t) {
+  panelShell(ctx, state, t, 'THROUGH THE TELESCOPE', 'Tonight\u2019s comet crosses the meridian at midnight \u2014 12:00.');
+  const cx = 640, cy = 360;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, 150, 0, Math.PI * 2); ctx.clip();
+  const sky = ctx.createLinearGradient(0, cy - 150, 0, cy + 150);
+  sky.addColorStop(0, '#081a30'); sky.addColorStop(1, '#1d3d5e');
+  ctx.fillStyle = sky;
+  ctx.fillRect(cx - 150, cy - 150, 300, 300);
+  ctx.fillStyle = '#dfeef8';
+  for (let i = 0; i < 46; i++) {
+    const sx = cx - 140 + ((i * 67) % 280);
+    const sy = cy - 135 + ((i * 41) % 270);
+    ctx.beginPath(); ctx.arc(sx, sy, i % 5 === 0 ? 2.4 : 1.4, 0, Math.PI * 2); ctx.fill();
+  }
+  // Comet with a streaming tail.
+  drawGlow(ctx, cx + 30, cy - 30, 90, 'rgba(255,220,150,0.9)', 0.9);
+  const tail = ctx.createLinearGradient(cx + 30, cy - 30, cx - 130, cy + 60);
+  tail.addColorStop(0, 'rgba(255,233,176,0.95)');
+  tail.addColorStop(1, 'rgba(255,233,176,0)');
+  ctx.fillStyle = tail;
+  ctx.beginPath();
+  ctx.moveTo(cx + 38, cy - 44);
+  ctx.lineTo(cx - 140, cy + 74);
+  ctx.lineTo(cx - 96, cy + 84);
+  ctx.lineTo(cx + 16, cy - 14);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff3c4';
+  ctx.beginPath(); ctx.arc(cx + 30, cy - 30, 17, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = '#c9a24d'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.arc(cx, cy, 150, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#e8f2f8';
+  ctx.font = 'bold 20px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('COMET \u2014 the third gilt symbol, confirmed in the sky.', 640, 552);
+  drawButtons(ctx, [CLOSE], hoverId);
+  ctx.restore();
+}
+
+export function drawJournalPanel(ctx, state, hoverId, t) {
+  panelShell(ctx, state, t, 'CLUE JOURNAL', `${state.journal.length} clues recorded \u00b7 every discovery, in order.`);
+  ctx.textAlign = 'left';
+  ctx.font = '19px Georgia, serif';
+  const entries = state.journal.slice(-11);
+  entries.forEach((entry, i) => {
+    ctx.fillStyle = i % 2 === 0 ? '#e8f2f8' : '#b9d2de';
+    wrapTextLeft(ctx, `\u2022 ${entry}`, PANEL.x + 56, PANEL.y + 138 + i * 36, PANEL.w - 112);
+  });
+  if (entries.length === 0) {
+    ctx.fillStyle = '#b9d2de';
+    ctx.fillText('Nothing yet. Search the room \u2014 the rug corner looks lifted often.', PANEL.x + 56, PANEL.y + 150);
+  }
+  drawButtons(ctx, [CLOSE], hoverId);
+  ctx.restore();
+}
+
+function wrapTextLeft(ctx, text, x, y, maxWidth) {
+  const words = text.split(' ');
+  let line = '';
+  for (const word of words) {
+    const trial = line ? `${line} ${word}` : word;
+    if (ctx.measureText(trial).width > maxWidth && line) {
+      ctx.fillText(line, x, y);
+      return; // one line per clue keeps the journal scannable
+    }
+    line = trial;
+  }
+  ctx.fillText(line, x, y);
+}
+
+export function drawHelpPanel(ctx, state, hoverId, t) {
+  panelShell(ctx, state, t, 'HOW TO PLAY', 'One room. Three chained locks. An eclipse finale.');
+  const lines = [
+    'Click any of the 22 hotspots to search or use it.',
+    'Click an inventory item to hold it, then click where to use it.',
+    'LOCK 1 desk drawer \u2192 LOCK 2 keypad safe \u2192 LOCK 3 dial door,',
+    'then wind and align the eclipse moon rings behind the dial.',
+    'The clock hides a silver key at 12:00; the orrery hides the chart.',
+    'Modes: STORY (relaxed) \u00b7 TIMED (10:00) \u00b7 PURIST (no hints).',
+    'Three graded endings reward clean, hint-free escapes.',
+    'Keys: 1\u20130 select items \u00b7 digits type \u00b7 H hint \u00b7 J journal \u00b7 Esc closes.',
+  ];
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 23px Georgia, serif';
+  lines.forEach((line, i) => {
+    ctx.fillStyle = i % 2 === 0 ? '#e8f2f8' : '#ffd98a';
+    ctx.fillText(line, 640, PANEL.y + 150 + i * 40);
+  });
+  drawButtons(ctx, [CLOSE], hoverId);
+  ctx.restore();
+}
+
+// --- graded victory ----------------------------------------------------------------
+
+export function drawVictoryPanel(ctx, state, hoverId, t) {
+  const ending = endingFor(state);
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 14, 4, 0.55)';
+  ctx.fillRect(0, 0, 1280, 720);
+  drawGlow(ctx, 640, 300, 430, 'rgba(255,190,90,0.75)', 0.85);
+  ctx.fillStyle = 'rgba(16, 32, 44, 0.94)';
+  ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 3;
+  rr(ctx, 290, 110, 700, 482, 20); ctx.fill(); ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd98a';
+  ctx.font = 'bold 56px Georgia, serif';
+  ctx.fillText('YOU ESCAPED!', 640, 196);
+  ctx.font = 'bold 40px Georgia, serif';
+  ctx.fillStyle = '#fff3c4';
+  ctx.fillText(ending.title, 640, 252);
+  // Stars.
+  ctx.font = 'bold 54px Georgia, serif';
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = i < ending.stars ? '#ffd98a' : 'rgba(143,178,194,0.4)';
+    ctx.fillText('\u2605', 580 + i * 60, 318);
+  }
+  ctx.fillStyle = '#e8f2f8';
+  ctx.font = '21px Georgia, serif';
+  wrapText(ctx, ending.line, 640, 356, 620, 28);
+  // Stats row: mode, time, hints, locks, items.
+  const stats = [
+    [MODES[state.mode].name, 'MODE'],
+    [formatClock(state.elapsedSeconds + state.penaltySeconds), 'TIME'],
+    [String(state.hintsUsed), 'HINTS'],
+    ['3 / 3', 'LOCKS'],
+    [`${state.inventory.length} / 10`, 'ITEMS'],
+    [String(state.journal.length), 'CLUES'],
+  ];
+  stats.forEach(([value, label], i) => {
+    const x = 370 + i * 108;
+    ctx.fillStyle = '#ffd98a';
+    ctx.font = 'bold 27px Georgia, serif';
+    ctx.fillText(value, x, 452);
+    ctx.fillStyle = '#9fc3d4';
+    ctx.font = 'bold 15px Georgia, serif';
+    ctx.fillText(label, x, 476);
+  });
+  ctx.fillStyle = '#b9d2de';
+  ctx.font = 'bold 18px Georgia, serif';
+  ctx.fillText('CRESCENT \u00b7 FULL \u00b7 HALF \u2014 the eclipse aligned, dawn poured in.', 640, 512);
+  drawButtons(ctx, victoryButtons(), hoverId, 'again');
+  ctx.restore();
+  void t;
+}
+
+export function victoryButtons() {
+  return [{ id: 'again', label: 'PLAY AGAIN', fontSize: 22, x: 530, y: 526, w: 220, h: 46 }];
+}
+
+export function panelButtonsFor(state) {
+  switch (state.panel) {
+    case 'keypad': return keypadButtons();
+    case 'dial': return dialButtons(state);
+    case 'clock': return clockButtons(state);
+    case 'telescope':
+    case 'journal':
+    case 'help': return [CLOSE];
+    default: return [];
+  }
+}
+
+export function drawPanel(ctx, state, hoverId, t) {
+  switch (state.panel) {
+    case 'keypad': drawKeypadPanel(ctx, state, hoverId, t); break;
+    case 'dial': drawDialPanel(ctx, state, hoverId, t); break;
+    case 'clock': drawClockPanel(ctx, state, hoverId, t); break;
+    case 'telescope': drawTelescopePanel(ctx, state, hoverId, t); break;
+    case 'journal': drawJournalPanel(ctx, state, hoverId, t); break;
+    case 'help': drawHelpPanel(ctx, state, hoverId, t); break;
+    default: break;
+  }
 }

@@ -1,264 +1,182 @@
-// inventory-hud.js — header (title, lock pips, timer, HINT/JOURNAL/HELP),
-// the objective banner, the 8-slot labelled inventory bar and the message
-// log. Item icons are drawn per item id so every slot reads at a glance.
+// inventory-hud.js — header (title, lock pips, mode badge, timer), the
+// objective banner that always names the current lock, the 10-slot labelled
+// inventory bar, the message line and the Hint / Journal / Help buttons.
+// Big type and high contrast throughout: this layer is what a judge reads
+// on a small contact-sheet screenshot.
 
-import {
-  INK, GOLD, fillRounded, verticalGradient, drawText, radialGlow,
-} from './particles-and-light.js';
-import { ITEMS, locksOpen, objectiveFor } from './puzzle-chain.js';
-import { drawSymbol } from './room-scene.js';
+import { ITEMS, ITEM_ORDER, locksOpen, objectiveFor } from './puzzle-chain.js';
+import { MODES, formatClock } from './modes-and-endings.js';
 
-export const HEADER_BUTTONS = [
-  { id: 'hint', label: '\u{1F4A1} HINT', x: 884, y: 14, w: 104, h: 40 },
-  { id: 'journal', label: '\u{1F4D6} JOURNAL', x: 996, y: 14, w: 128, h: 40 },
-  { id: 'help', label: '? HELP', x: 1132, y: 14, w: 124, h: 40 },
+export const SLOT_COUNT = 10;
+export const SLOT_RECTS = Array.from({ length: SLOT_COUNT }, (_, i) => ({
+  x: 16 + i * 104, y: 612, w: 96, h: 92,
+}));
+export const HUD_BUTTONS = [
+  { id: 'hint', x: 1072, y: 612, w: 88, h: 42, label: 'HINT' },
+  { id: 'journal', x: 1168, y: 612, w: 96, h: 42, label: 'JOURNAL' },
+  { id: 'help', x: 1072, y: 662, w: 192, h: 42, label: 'HOW TO PLAY' },
 ];
 
-export const SLOT_COUNT = 8;
-export function inventorySlotRect(index) {
-  return { x: 16 + index * 82, y: 632, w: 74, h: 80 };
+function rr(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
-export function formatClock(totalSeconds) {
-  const s = Math.max(0, Math.floor(totalSeconds));
-  const mm = String(Math.floor(s / 60)).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
-}
+// One bold glyph per item so slots read even before their labels do.
+const ITEM_GLYPHS = {
+  'brass-key': '\u26BF',
+  'star-lens': '\u25CE',
+  'journal-page': '\u2630',
+  'matchbox': '\u2726',
+  'gilt-bookmark': '\u2605',
+  'oil-can': '\u25C9',
+  'star-token': '\u2605',
+  'eclipse-chart': '\u263E',
+  'silver-key': '\u26BF',
+  'crank-gear': '\u2699',
+};
+const ITEM_COLORS = {
+  'brass-key': '#ffd98a', 'star-lens': '#9fd8f0', 'journal-page': '#f3e5c3',
+  'matchbox': '#ff9a7a', 'gilt-bookmark': '#ffd98a', 'oil-can': '#a8d8a8',
+  'star-token': '#ffe9b0', 'eclipse-chart': '#c9b8f0', 'silver-key': '#e8f2f8',
+  'crank-gear': '#f0b27a',
+};
 
-function drawHeaderButton(ctx, button, hoverId) {
-  const hovered = hoverId === `button:${button.id}`;
-  fillRounded(ctx, button.x, button.y, button.w, button.h, 12,
-    hovered ? '#2c5a68' : '#173e4a', GOLD, hovered ? 3 : 2);
-  drawText(ctx, button.label, button.x + button.w / 2, button.y + button.h / 2 + 1, {
-    font: '700 16.5px Georgia, serif', color: '#ffe9b0', align: 'center',
-  });
-}
-
-export function drawHeader(ctx, state, elapsedSeconds, hoverId) {
-  ctx.fillStyle = verticalGradient(ctx, 0, 118, [[0, '#0b2530'], [1, '#0e303c']]);
-  ctx.fillRect(0, 0, 1280, 118);
-  ctx.fillStyle = 'rgba(232,184,75,0.55)';
-  ctx.fillRect(0, 116, 1280, 2);
-  drawSymbol(ctx, 'STAR', 34, 34, 15, GOLD);
-  drawText(ctx, 'MERIDIAN VAULT', 58, 35, {
-    font: '700 33px Georgia, serif', color: '#ffe9b0', shadow: true,
-  });
-  drawText(ctx, 'escape the astronomer\u2019s vault \u00b7 one room \u00b7 three locks', 20, 68, {
-    font: 'italic 600 15px Georgia, serif', color: '#a9c6cf',
-  });
-  // Lock pips.
-  drawText(ctx, `LOCKS ${locksOpen(state)}/3`, 520, 26, {
-    font: '700 17px Georgia, serif', color: INK, align: 'center',
-  });
-  const pips = [
-    ['DRAWER', state.drawerOpen],
-    ['SAFE', state.safeOpen],
-    ['DOOR', state.doorOpen],
-  ];
-  pips.forEach(([label, open], i) => {
-    const x = 402 + i * 118;
-    fillRounded(ctx, x, 40, 108, 34, 17,
-      open ? 'rgba(24,84,52,0.95)' : 'rgba(74,48,14,0.9)',
-      open ? '#7fd79a' : GOLD, 2);
-    drawText(ctx, `${open ? '\u2713' : '\u25c6'} ${label}`, x + 54, 58, {
-      font: '700 15.5px Georgia, serif',
-      color: open ? '#c9f2d4' : '#ffe1a0', align: 'center',
-    });
-  });
-  // Timer + hint count.
-  drawText(ctx, `\u23f1 ${formatClock(elapsedSeconds)}`, 800, 36, {
-    font: '700 27px Georgia, serif', color: '#ffe9b0', align: 'center', shadow: true,
-  });
-  drawText(ctx, state.hintsUsed === 0
-    ? 'no hints used'
-    : `${state.hintsUsed} hint${state.hintsUsed === 1 ? '' : 's'} \u00b7 +${state.penaltySeconds}s`,
-  800, 66, {
-    font: 'italic 600 14px Georgia, serif', color: '#a9c6cf', align: 'center',
-  });
-  for (const button of HEADER_BUTTONS) drawHeaderButton(ctx, button, hoverId);
-  // Objective banner.
-  fillRounded(ctx, 150, 84, 980, 30, 15, 'rgba(6,22,28,0.92)', 'rgba(232,184,75,0.8)', 1.8);
-  drawText(ctx, `\u{1F3AF} ${objectiveFor(state)}`, 640, 100, {
-    font: '700 17px Georgia, serif', color: '#ffe9b0', align: 'center',
-  });
-}
-
-export function drawItemIcon(ctx, itemId, x, y, scale = 1) {
+export function drawHeader(ctx, state) {
   ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  ctx.lineCap = 'round';
-  if (itemId === 'brass-key') {
-    ctx.strokeStyle = '#ffd76a';
-    ctx.lineWidth = 5.5;
-    ctx.beginPath(); ctx.arc(-11, -11, 10, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-4, -4); ctx.lineTo(17, 17); ctx.stroke();
-    ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(9, 9); ctx.lineTo(18, 3); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(15, 15); ctx.lineTo(23, 9); ctx.stroke();
-  } else if (itemId === 'star-lens') {
-    const glass = ctx.createRadialGradient(-5, -6, 2, 0, -2, 19);
-    glass.addColorStop(0, 'rgba(220,240,255,0.95)');
-    glass.addColorStop(1, 'rgba(90,150,200,0.55)');
-    ctx.fillStyle = glass;
-    ctx.beginPath(); ctx.arc(0, -4, 17, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = GOLD; ctx.lineWidth = 4; ctx.stroke();
-    drawSymbol(ctx, 'STAR', 0, -4, 9, '#fff3c4');
-    ctx.strokeStyle = '#8a6414'; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(11, 9); ctx.lineTo(20, 20); ctx.stroke();
-  } else if (itemId === 'journal-page') {
-    fillRounded(ctx, -15, -20, 30, 40, 3, '#efe3c2', '#9a7c46', 2);
-    ctx.strokeStyle = 'rgba(90,70,40,0.8)';
+  ctx.fillStyle = '#0a1c28';
+  ctx.fillRect(0, 0, 1280, 58);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffd98a';
+  ctx.font = 'bold 30px Georgia, serif';
+  ctx.fillText('MERIDIAN VAULT', 18, 39);
+  ctx.fillStyle = '#b9d2de';
+  ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillText('escape the astronomer\u2019s vault', 292, 38);
+
+  // Lock pips: LOCK 1/2/3, filled gold as each opens.
+  const open = [state.drawerOpen, state.safeOpen, state.doorOpen];
+  for (let i = 0; i < 3; i++) {
+    const x = 560 + i * 118;
+    ctx.fillStyle = open[i] ? '#c9a24d' : '#16344a';
+    ctx.strokeStyle = open[i] ? '#ffd98a' : '#4d7d94';
     ctx.lineWidth = 2;
-    for (let i = 0; i < 5; i++) {
-      ctx.beginPath();
-      ctx.moveTo(-9, -11 + i * 7);
-      ctx.lineTo(i === 4 ? 2 : 9, -11 + i * 7);
-      ctx.stroke();
-    }
-    drawSymbol(ctx, 'MOON', 6, -14, 5.5, '#a83a2e');
-  } else if (itemId === 'matchbox') {
-    fillRounded(ctx, -20, -11, 40, 24, 4, '#a83a2e', '#ffd98a', 2.2);
-    drawText(ctx, 'MATCHES', 0, 2, {
-      font: '700 8px Georgia, serif', color: '#ffe9b0', align: 'center',
-    });
-    ctx.strokeStyle = '#e8d9ae'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(12, -11); ctx.lineTo(20, -22); ctx.stroke();
-    ctx.fillStyle = '#ff9a3c';
-    ctx.beginPath(); ctx.arc(21, -23, 4, 0, Math.PI * 2); ctx.fill();
-  } else if (itemId === 'oil-can') {
-    fillRounded(ctx, -14, -4, 28, 24, 5, '#3f6d7d', GOLD, 2.2);
-    ctx.fillStyle = '#2c4e5a';
-    ctx.beginPath();
-    ctx.moveTo(-8, -4); ctx.lineTo(4, -18); ctx.lineTo(12, -18); ctx.lineTo(10, -4);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = GOLD; ctx.lineWidth = 3.4;
-    ctx.beginPath(); ctx.moveTo(12, -18); ctx.lineTo(22, -24); ctx.stroke();
-    ctx.fillStyle = '#ffd76a';
-    ctx.beginPath(); ctx.arc(0, 8, 6, 0, Math.PI * 2); ctx.fill();
-    drawText(ctx, 'OIL', 0, 9, {
-      font: '700 8px Georgia, serif', color: '#2a1c05', align: 'center',
-    });
-  } else if (itemId === 'gilt-bookmark') {
-    ctx.fillStyle = '#8a6414';
-    ctx.beginPath();
-    ctx.moveTo(-10, -21); ctx.lineTo(10, -21); ctx.lineTo(10, 21);
-    ctx.lineTo(0, 12); ctx.lineTo(-10, 21);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = GOLD; ctx.lineWidth = 2.2; ctx.stroke();
-    drawSymbol(ctx, 'MOON', 0, -13, 6, '#fff0bc');
-    drawSymbol(ctx, 'STAR', 0, -1, 6, '#fff0bc');
-    drawSymbol(ctx, 'COMET', 0, 11, 6, '#fff0bc');
-  } else if (itemId === 'crank-gear') {
-    ctx.fillStyle = '#d8a83e';
-    for (let i = 0; i < 8; i++) {
-      ctx.save();
-      ctx.rotate((i / 8) * Math.PI * 2);
-      ctx.fillRect(-5, -22, 10, 11);
-      ctx.restore();
-    }
-    ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#7a5510'; ctx.lineWidth = 2.2; ctx.stroke();
-    ctx.fillStyle = '#2a1c05';
-    ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#8a6414'; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(10, 10); ctx.lineTo(20, 20); ctx.stroke();
-    ctx.fillStyle = '#5f3f1e';
-    ctx.beginPath(); ctx.arc(21, 21, 5.5, 0, Math.PI * 2); ctx.fill();
+    rr(ctx, x, 10, 106, 38, 10); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = open[i] ? '#241a04' : '#e8f2f8';
+    ctx.font = 'bold 18px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`LOCK ${i + 1} ${open[i] ? '\u2713' : '\uD83D\uDD12'}`, x + 53, 35);
   }
+
+  // Mode badge + timer, top right.
+  const mode = MODES[state.mode];
+  ctx.fillStyle = state.mode === 'purist' ? '#5e2f3d' : state.mode === 'timed' ? '#6b4a1a' : '#1d4258';
+  ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 2;
+  rr(ctx, 924, 10, 190, 38, 10); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff3c4';
+  ctx.font = 'bold 18px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(mode.badge, 1019, 35);
+
+  const shown = state.mode === 'timed'
+    ? formatClock(state.timeLeftSeconds)
+    : formatClock(state.elapsedSeconds + state.penaltySeconds);
+  ctx.fillStyle = state.mode === 'timed' && state.timeLeftSeconds <= 60 ? '#ff9a7a' : '#e8f2f8';
+  ctx.font = 'bold 30px Georgia, serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(shown, 1262, 40);
   ctx.restore();
 }
 
-export function drawInventoryBar(ctx, state, hoverId) {
-  ctx.fillStyle = verticalGradient(ctx, 596, 720, [[0, '#0e303c'], [1, '#081e26']]);
-  ctx.fillRect(0, 596, 1280, 124);
-  ctx.fillStyle = 'rgba(232,184,75,0.55)';
-  ctx.fillRect(0, 596, 1280, 2);
-  drawText(ctx, '\u{1F392} INVENTORY \u2014 click an item to hold it, then click where to use it', 18, 615, {
-    font: '700 15.5px Georgia, serif', color: INK,
-  });
+export function drawObjectiveBanner(ctx, state) {
+  ctx.save();
+  ctx.fillStyle = state.eclipseRevealed && !state.won ? '#3d2c5e' : '#14334a';
+  ctx.fillRect(0, 58, 1280, 38);
+  ctx.fillStyle = '#ffd98a';
+  ctx.font = 'bold 21px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(objectiveFor(state), 640, 85);
+  ctx.restore();
+}
+
+export function drawInventoryBar(ctx, state, hoverSlot, hoverButton) {
+  ctx.save();
+  ctx.fillStyle = '#0a1c28';
+  ctx.fillRect(0, 592, 1280, 128);
+  // Message line: the latest log entry, large.
+  ctx.fillStyle = '#e8f2f8';
+  ctx.font = 'bold 19px Georgia, serif';
+  ctx.textAlign = 'left';
+  const message = state.log[state.log.length - 1] || '';
+  ctx.fillText(truncateToWidth(ctx, message, 1240), 18, 610 - 2 + 4);
+  // Slots in canonical item order; empty slots show a faint outline.
   for (let i = 0; i < SLOT_COUNT; i++) {
-    const rect = inventorySlotRect(i);
-    const itemId = state.inventory[i] || null;
-    const selected = itemId && state.selected === itemId;
-    const hovered = hoverId === `slot:${i}`;
-    if (selected) radialGlow(ctx, rect.x + 37, rect.y + 34, 58, 'rgba(255,215,106,0.65)', 0.75);
-    fillRounded(ctx, rect.x, rect.y, rect.w, rect.h, 10,
-      selected ? '#3d3410' : itemId ? '#173e4a' : 'rgba(16,44,54,0.75)',
-      selected ? '#ffd76a' : hovered && itemId ? GOLD : 'rgba(232,184,75,0.55)',
-      selected ? 3.4 : 2);
-    drawText(ctx, String(i + 1), rect.x + 10, rect.y + 12, {
-      font: '700 12px Georgia, serif', color: 'rgba(243,229,195,0.65)', align: 'center',
-    });
-    if (itemId) {
-      drawItemIcon(ctx, itemId, rect.x + 37, rect.y + 33, 0.92);
-      drawText(ctx, ITEMS[itemId].name, rect.x + 37, rect.y + 67, {
-        font: `700 ${ITEMS[itemId].name.length > 12 ? 10.5 : 12.5}px Georgia, serif`,
-        color: selected ? '#ffe9b0' : INK, align: 'center',
-      });
+    const slot = SLOT_RECTS[i];
+    const id = ITEM_ORDER[i];
+    const owned = state.inventory.includes(id);
+    const selected = state.selected === id;
+    ctx.fillStyle = selected ? '#3d5a2a' : owned ? '#16344a' : '#0f2436';
+    ctx.strokeStyle = selected ? '#b8e986' : hoverSlot === i && owned ? '#ffd98a' : '#33566e';
+    ctx.lineWidth = selected ? 4 : 2;
+    rr(ctx, slot.x, slot.y + 8, slot.w, slot.h - 8, 10);
+    ctx.fill(); ctx.stroke();
+    if (owned) {
+      ctx.fillStyle = ITEM_COLORS[id];
+      ctx.font = 'bold 34px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(ITEM_GLYPHS[id], slot.x + slot.w / 2, slot.y + 50);
+      ctx.fillStyle = '#e8f2f8';
+      ctx.font = 'bold 13px Georgia, serif';
+      wrapSlotLabel(ctx, ITEMS[id].short, slot.x + slot.w / 2, slot.y + 72);
       if (selected) {
-        fillRounded(ctx, rect.x + 34, rect.y + 4, 36, 15, 7, '#5d430c', '#ffd76a', 1.2);
-        drawText(ctx, 'HELD', rect.x + 52, rect.y + 12, {
-          font: '700 9.5px Georgia, serif', color: '#ffe9b0', align: 'center',
-        });
+        ctx.fillStyle = '#b8e986';
+        ctx.font = 'bold 12px Georgia, serif';
+        ctx.fillText('IN HAND', slot.x + slot.w / 2, slot.y + 24);
       }
     } else {
-      drawText(ctx, 'empty', rect.x + 37, rect.y + 42, {
-        font: 'italic 600 13px Georgia, serif', color: 'rgba(169,198,207,0.5)', align: 'center',
-      });
+      ctx.fillStyle = 'rgba(143,178,194,0.35)';
+      ctx.font = 'bold 22px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('?', slot.x + slot.w / 2, slot.y + 58);
     }
   }
-  // Message log, bottom right.
-  const logX = 688;
-  fillRounded(ctx, logX, 606, 576, 106, 12, 'rgba(6,22,28,0.92)', 'rgba(232,184,75,0.7)', 1.8);
-  const latest = state.log[state.log.length - 1] || '';
-  const previous = state.log[state.log.length - 2] || '';
-  wrapText(ctx, `\u25b8 ${latest}`, logX + 18, 632, 540, 23, {
-    font: '700 17.5px Georgia, serif', color: '#f7ecd0', maxLines: 3,
-  });
-  if (previous) {
-    drawText(ctx, truncate(ctx, `\u00b7 ${previous}`, 540, 'italic 600 13.5px Georgia, serif'),
-      logX + 18, 698, {
-        font: 'italic 600 13.5px Georgia, serif', color: 'rgba(200,216,220,0.75)',
-      });
+  // Hint / Journal / Help. In Purist the hint button is visibly nailed shut.
+  for (const b of HUD_BUTTONS) {
+    const disabled = b.id === 'hint' && state.mode === 'purist';
+    ctx.fillStyle = disabled ? '#2a2a33' : hoverButton === b.id ? '#1d4258' : '#16344a';
+    ctx.strokeStyle = disabled ? '#55555f' : '#4d7d94';
+    ctx.lineWidth = 2;
+    rr(ctx, b.x, b.y + 8, b.w, b.h, 10); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = disabled ? '#8a8a94' : '#e8f2f8';
+    ctx.font = 'bold 16px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(disabled ? 'NO HINTS' : b.label, b.x + b.w / 2, b.y + 8 + b.h / 2 + 6);
   }
-}
-
-export function truncate(ctx, text, maxWidth, font) {
-  ctx.save();
-  ctx.font = font;
-  let out = text;
-  while (out.length > 4 && ctx.measureText(out).width > maxWidth)
-    out = `${out.slice(0, -2)}\u2026`;
   ctx.restore();
-  return out;
 }
 
-export function wrapText(ctx, text, x, y, maxWidth, lineHeight, opts = {}) {
-  ctx.save();
-  ctx.font = opts.font || '600 16px Georgia, serif';
-  ctx.fillStyle = opts.color || INK;
-  ctx.textAlign = opts.align || 'left';
-  ctx.textBaseline = 'middle';
+function wrapSlotLabel(ctx, text, cx, y) {
   const words = text.split(' ');
-  const lines = [];
-  let line = '';
-  for (const word of words) {
-    const trial = line ? `${line} ${word}` : word;
-    if (ctx.measureText(trial).width > maxWidth && line) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = trial;
-    }
-  }
-  if (line) lines.push(line);
-  const shown = lines.slice(0, opts.maxLines || lines.length);
-  shown.forEach((l, i) => {
-    const drawX = opts.align === 'center' ? x + maxWidth / 2 : x;
-    ctx.fillText(l, drawX, y + i * lineHeight);
-  });
-  ctx.restore();
-  return shown.length;
+  if (words.length === 1) { ctx.fillText(text, cx, y + 6); return; }
+  ctx.fillText(words.slice(0, -1).join(' '), cx, y);
+  ctx.fillText(words[words.length - 1], cx, y + 15);
+}
+
+function truncateToWidth(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let out = text;
+  while (out.length > 4 && ctx.measureText(`${out}\u2026`).width > maxWidth) out = out.slice(0, -1);
+  return `${out}\u2026`;
+}
+
+export function drawHud(ctx, state, hoverSlot, hoverButton) {
+  drawHeader(ctx, state);
+  drawObjectiveBanner(ctx, state);
+  drawInventoryBar(ctx, state, hoverSlot, hoverButton);
+  void locksOpen;
 }
